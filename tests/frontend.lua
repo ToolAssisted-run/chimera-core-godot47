@@ -29,40 +29,47 @@ local function finish(status, detail)
 	client.exit()
 end
 
-local jobPath = os.getenv("MINIHAWK_JOB")
-if jobPath == nil then
-	error("MINIHAWK_JOB env var not set")
+local function main()
+	local jobPath = os.getenv("MINIHAWK_JOB")
+	if jobPath == nil then
+		error("MINIHAWK_JOB env var not set")
+	end
+	local job = {}
+	for line in io.lines(jobPath) do
+		local k, v = line:match("^([^=]+)=(.*)$")
+		if k then job[k] = v end
+	end
+	meta.metaPath = job.meta
+
+	if emu.getcorename() ~= "Godot 4.7" then
+		finish("ERROR", "wrong core: " .. tostring(emu.getcorename()))
+	end
+
+	pcall(function() client.speedmode(6400) end)
+	pcall(function() client.invisibleemulation(true) end)
+
+	-- a project may open a frame or two in; run to the frame asked for
+	local frames = tonumber(job.frames) or 120
+	while emu.framecount() < frames do
+		-- the last frame is drawn, so the screenshot below is of it (in the
+		-- window frames run undrawn while invisibleemulation is on)
+		if emu.framecount() == frames - 1 then pcall(function() client.invisibleemulation(false) end) end
+		emu.frameadvance()
+	end
+
+	meta.frames = emu.framecount()
+	meta.lag = emu.lagcount()
+	meta.height = client.bufferheight()
+	meta.width = client.bufferwidth()
+
+	if job.shot ~= nil and job.shot ~= "" then
+		client.screenshot(job.shot)
+	end
+
+	finish("OK", "")
 end
-local job = {}
-for line in io.lines(jobPath) do
-	local k, v = line:match("^([^=]+)=(.*)$")
-	if k then job[k] = v end
+
+local ok, err = xpcall(main, debug.traceback)
+if not ok then
+	finish("ERROR", (tostring(err):gsub("%s+", " ")))
 end
-meta.metaPath = job.meta
-
-if emu.getsystemid() ~= "Godot" then
-	finish("ERROR", "wrong system id: " .. tostring(emu.getsystemid()))
-end
-
-pcall(function() client.speedmode(6400) end)
-pcall(function() client.invisibleemulation(true) end)
-
--- a project may open a frame or two in; run to the frame asked for
-local frames = tonumber(job.frames) or 120
-while emu.framecount() < frames do
-	-- the last frame is drawn, so the screenshot below is of it (in the
-	-- window frames run undrawn while invisibleemulation is on)
-	if emu.framecount() == frames - 1 then pcall(function() client.invisibleemulation(false) end) end
-	emu.frameadvance()
-end
-
-meta.frames = emu.framecount()
-meta.lag = emu.lagcount()
-meta.height = client.bufferheight()
-meta.width = client.bufferwidth()
-
-if job.shot ~= nil and job.shot ~= "" then
-	client.screenshot(job.shot)
-end
-
-finish("OK", "")
