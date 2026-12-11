@@ -192,7 +192,9 @@ Machine *machine = nullptr;
 #define TEXT_ARG "\x1f"
 
 char load_error[1024];
-bool render_enabled = true;
+// Chimera's drawing switch, in no savestate: a Turbo seek turns it off, and a
+// state stored on the way must be the bytes of one stored while playing.
+ECL_INVISIBLE bool render_enabled = true;
 int max_picture_w = 1920;
 int max_picture_h = 1080;
 
@@ -217,6 +219,10 @@ extern "C" int chimera_llvmpipe_avx2() {
 	char code[16] = "";
 	chimera_setting_str("drawingCode", code, sizeof code);
 	return String(code) == "Baseline" ? 0 : 1;
+}
+
+extern "C" int chimera_godot_render_enabled() {
+	return render_enabled ? 1 : 0;
 }
 
 extern "C" void chimera_godot_max_picture(int *r_width, int *r_height) {
@@ -724,8 +730,6 @@ ECL_EXPORT void FrameAdvance(uint64_t p_packed) {
 		return;
 	}
 	DisplayServerChimera *ds = DisplayServerChimera::get_chimera_singleton();
-	ds->set_capture(render_enabled);
-
 	_send_inputs();
 	ds->process_events();
 

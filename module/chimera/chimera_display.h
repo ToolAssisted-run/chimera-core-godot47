@@ -29,9 +29,10 @@ class DisplayServerChimera : public DisplayServerHeadless {
 	Size2i size;
 	Size2i max_size;
 
-	// The last frame drawn, top row first, as Chimera's BGRA.
-	Vector<uint32_t> picture;
-	bool capture = true;
+	// The picture handed out: the last frame drawn, top row first, as
+	// Chimera's BGRA, room for the largest window. In memory no savestate
+	// holds (alloc_invisible): see swap_buffers.
+	uint32_t *picture = nullptr;
 
 	DisplayServerEnums::WindowMode window_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 	DisplayServerEnums::VSyncMode vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
@@ -54,10 +55,9 @@ public:
 	static void register_chimera_driver();
 	static DisplayServerChimera *get_chimera_singleton() { return static_cast<DisplayServerChimera *>(get_singleton()); }
 
-	// For the core: the picture, and whether to read it back at all (turbo
-	// skips the reading, never the drawing).
+	// For the core: the picture (a frame not drawn for Chimera leaves it
+	// unfinished: see swap_buffers).
 	const uint32_t *get_picture(int &r_width, int &r_height) const;
-	void set_capture(bool p_capture) { capture = p_capture; }
 	void set_mouse_position_from_core(const Point2i &p_pos) { mouse_pos = p_pos; }
 
 	bool has_feature(DisplayServerEnums::Feature p_feature) const override;

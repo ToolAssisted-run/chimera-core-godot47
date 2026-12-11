@@ -106,6 +106,19 @@ else
 		report "engine:project" FAIL "$(grep -m1 detail= "$work/proj.meta" 2>/dev/null) $(cat "$work/proj.pic" 2>/dev/null) (build/frontend/proj.log)"
 	fi
 
+	# A Turbo seek runs frames without drawing them and stores states on the
+	# way: each must be the same bytes as a state stored after the same frames
+	# drawn (Chimera's turbo states check; the picture handed out and the
+	# drawing switch are in no state, and the frame is read back either way)
+	( cd "$work" && timeout 900 "$crun" --project "$work/proj/test.chimeraProject" "$pkg" --files "$work/proj" \
+		--check-turbo-states 150,250,299 > "$work/turbo.log" 2>&1 )
+	turbo_rc=$?
+	if [ "$turbo_rc" -eq 0 ] && [ "$(grep -c '^turbo-states frame [0-9]*: the same' "$work/turbo.log")" -eq 3 ]; then
+		report "engine:turbo-states" PASS "states at frames 150, 250 and 299 of the project (the game started, creeps on the screen) are the same bytes drawn or not; $(grep -m1 '^turbo-states: ' "$work/turbo.log" | sed 's/^turbo-states: //')"
+	else
+		report "engine:turbo-states" FAIL "$(grep '^turbo-states frame' "$work/turbo.log" | cut -c1-200 | paste -sd';' -) $(grep -m3 '^turbo-states   0x' "$work/turbo.log" | sed 's/^turbo-states   //' | paste -sd';' -) (build/frontend/turbo.log)"
+	fi
+
 	# The "Other files beside the game" slot takes a file of any kind
 	# (chimera issue 567): a game may ask the player for a file of their own
 	# to put beside it, with an extension no list here could know (Super

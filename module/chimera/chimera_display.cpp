@@ -11,6 +11,7 @@
 #include "core/input/input.h"
 #include "drivers/gles3/rasterizer_gles3.h"
 
+#include <emulibc.h>
 #include <glad/egl.h>
 #include <glad/gl.h>
 
@@ -54,6 +55,9 @@ extern "C" void chimera_godot_max_picture(int *r_width, int *r_height);
 // The share of the size the game asks for that the window is given, in
 // percent (the "drawingSize" setting).
 extern "C" int chimera_godot_drawing_percent();
+// Whether Chimera shows this frame (SetRenderingEnabled); a Turbo seek
+// runs frames it does not show.
+extern "C" int chimera_godot_render_enabled();
 
 DisplayServer *DisplayServerChimera::create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
 	int mw = 1920, mh = 1080;
@@ -91,14 +95,15 @@ bool DisplayServerChimera::_make_surface(const Size2i &p_size) {
 	}
 	gl_surface = surface;
 	size = p_size;
-	picture.resize((int64_t)size.x * size.y);
-	memset(picture.ptrw(), 0, (size_t)picture.size() * 4);
+	memset(picture, 0, (size_t)size.x * size.y * 4);
 	return true;
 }
 
 DisplayServerChimera::DisplayServerChimera(const Size2i &p_size, const Size2i &p_max_size, Error &r_error) {
 	r_error = ERR_UNAVAILABLE;
 	max_size = p_max_size;
+	picture = (uint32_t *)alloc_invisible((size_t)max_size.x * max_size.y * 4);
+	ERR_FAIL_NULL_MSG(picture, "No room for the picture in the core's invisible memory.");
 	Input::get_singleton()->set_event_dispatch_function(_dispatch_input_events);
 
 	// OpenGL 3.3, core profile: what the Compatibility renderer asks of a
@@ -200,10 +205,16 @@ void DisplayServerChimera::process_events() {
 
 // The frame is finished: read it back, top row first. Reading leaves
 // OpenGL's state as Godot set it.
+//
+// It is read on every frame, shown or not. Reading makes Mesa finish the
+// frame, compile code for the copy and allocate for it, all in memory a
+// savestate holds; a Turbo seek that skipped it stored states unlike those
+// of the same frames played (Chimera's turbo states check named the heap,
+// LLVM's and Mesa's variables). Godot draws every frame either way, so the
+// reading costs only the copy. What a frame not shown skips is turning the
+// rows over; the picture, which nothing reads back, is in no savestate
+// (alloc_invisible), so a state is the same bytes either way.
 void DisplayServerChimera::swap_buffers() {
-	if (!capture) {
-		return;
-	}
 	GLint read_fb = 0, pack_buffer = 0, pack_alignment = 4, pack_row_length = 0;
 	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
 	glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
@@ -213,14 +224,17 @@ void DisplayServerChimera::swap_buffers() {
 	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-	glReadPixels(0, 0, size.x, size.y, GL_BGRA, GL_UNSIGNED_BYTE, picture.ptrw());
+	glReadPixels(0, 0, size.x, size.y, GL_BGRA, GL_UNSIGNED_BYTE, picture);
 	glPixelStorei(GL_PACK_ROW_LENGTH, pack_row_length);
 	glPixelStorei(GL_PACK_ALIGNMENT, pack_alignment);
 	glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fb);
+	if (!chimera_godot_render_enabled()) {
+		return;
+	}
 
 	// OpenGL's rows run bottom to top; the picture is opaque
-	uint32_t *p = picture.ptrw();
+	uint32_t *p = picture;
 	const int w = size.x, h = size.y;
 	for (int y = 0; y < h / 2; y++) {
 		uint32_t *a = p + (int64_t)y * w;
@@ -242,5 +256,5 @@ void DisplayServerChimera::swap_buffers() {
 const uint32_t *DisplayServerChimera::get_picture(int &r_width, int &r_height) const {
 	r_width = size.x;
 	r_height = size.y;
-	return picture.ptr();
+	return picture;
 }
